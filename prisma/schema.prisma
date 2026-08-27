@@ -1,0 +1,421 @@
+// This is your Prisma schema file for PROBLEM2PROJECT
+// Smart India Hackathon 2026 - Problem Statement ID: 26043
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  CITIZEN
+  STUDENT
+  UNIVERSITY_COORDINATOR
+  INDUSTRY_PARTNER
+  MENTOR
+  ADMIN
+}
+
+enum SeverityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum UrgencyLevel {
+  LOW
+  MEDIUM
+  HIGH
+  IMMEDIATE
+}
+
+enum ProblemStatus {
+  DRAFT
+  UNDER_REVIEW
+  DNA_GENERATED
+  MATCHED
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  AT_RISK
+  PAUSED
+  ABANDONED
+  PILOT_COMPLETED
+  VERIFIED_IMPACT
+}
+
+enum EvidenceStatus {
+  PENDING
+  SUBMITTED
+  PARTIALLY_VERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum EvidenceType {
+  BASELINE_SURVEY
+  PILOT_SENSOR_DATA
+  COMMUNITY_FEEDBACK
+  GOVERNMENT_AUDIT
+  THIRD_PARTY_VALIDATION
+}
+
+model User {
+  id                String             @id @default(uuid())
+  email             String             @unique
+  name              String
+  role              UserRole           @default(CITIZEN)
+  avatar            String?
+  bio               String?
+  organization      String?
+  department        String?
+  location          String?
+  phone             String?
+  skills            String[]           @default([])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  // Relationships
+  problemsSubmitted Problem[]          @relation("ProblemAuthor")
+  teamMemberships   TeamMember[]
+  mentorships       Mentor[]
+  notifications     Notification[]
+  auditLogs         ImpactEvidence[]   @relation("VerifiedByUser")
+}
+
+model University {
+  id                String             @id @default(uuid())
+  name              String             @unique
+  code              String             @unique
+  location          String
+  state             String
+  coordinatorName   String
+  coordinatorEmail  String
+  researchCenters   String[]           @default([])
+  focusAreas        String[]           @default([])
+  verifiedProjects  Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  students          TeamMember[]
+  partnerships      IndustryPartner[]  @relation("UniversityIndustryPartners")
+}
+
+model IndustryPartner {
+  id                String             @id @default(uuid())
+  name              String             @unique
+  sector            String
+  location          String
+  contactPerson     String
+  contactEmail      String
+  pilotFacilities   String[]           @default([])
+  grantBudgetINR    Float              @default(0)
+  techCapabilities  String[]           @default([])
+  activePilots      Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  universities      University[]       @relation("UniversityIndustryPartners")
+  sponsoredProjects Project[]          @relation("ProjectIndustrySponsors")
+}
+
+model Mentor {
+  id                String             @id @default(uuid())
+  userId            String             @unique
+  user              User               @relation(fields: [userId], references: [id])
+  domainExpertise   String[]           @default([])
+  experienceYears   Int                @default(5)
+  designation       String
+  institution       String
+  activeMentees     Int                @default(0)
+  rating            Float              @default(5.0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  projects          Project[]          @relation("ProjectMentors")
+}
+
+model CommunityOrganization {
+  id                String             @id @default(uuid())
+  name              String             @unique
+  type              String             // Panchayat, NGO, SHG, Citizen Forum
+  location          String
+  district          String
+  state             String
+  representative    String
+  contactPhone      String
+  beneficiaryCount  Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  problems          Problem[]
+}
+
+model Problem {
+  id                String             @id @default(uuid())
+  title             String
+  rawDescription    String
+  domain            String             // Water Management, Agriculture, Healthcare, etc.
+  subDomain         String?
+  location          String
+  district          String?
+  state             String?
+  affectedCount     Int                @default(0)
+  severity          SeverityLevel      @default(MEDIUM)
+  urgency           UrgencyLevel       @default(MEDIUM)
+  status            ProblemStatus      @default(DRAFT)
+  completenessScore Float              @default(0)
+  authorId          String
+  author            User               @relation("ProblemAuthor", fields: [authorId], references: [id])
+  communityOrgId    String?
+  communityOrg      CommunityOrganization? @relation(fields: [communityOrgId], references: [id])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  // Intelligence
+  problemDNA        ProblemDNA?
+  adaptiveQuestions AdaptiveQuestion[]
+  similarProblems   SimilarProblem[]   @relation("SourceProblem")
+  referencedIn      SimilarProblem[]   @relation("TargetProblem")
+  projects          Project[]
+}
+
+model ProblemDNA {
+  id                   String          @id @default(uuid())
+  problemId            String          @unique
+  problem              Problem         @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  issueSummary         String
+  coreDomain           String
+  stakeholders         String[]        @default([])
+  rootCauseHypotheses  String[]        @default([])
+  existingAttempts     String[]        @default([])
+  constraints          String[]        @default([])
+  potentialImpact      String
+  requiredCapabilities Json            // Stored capability weights: { "IoT": 0.9, "AI_ML": 0.8, ... }
+  rootCauseConfidence  Float           @default(0.7)
+  completenessScore    Float           @default(0.8)
+  missingFields        String[]        @default([])
+  dnaFingerprint       String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+}
+
+model AdaptiveQuestion {
+  id                   String          @id @default(uuid())
+  problemId            String
+  problem              Problem         @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  questionText         String
+  fieldTarget          String          // affected_population, seasonality, existing_infra, etc.
+  category             String          // Stakeholder, Technical, Constraint, Impact
+  answerText           String?
+  confidenceGain       Float           @default(0.1)
+  orderIndex           Int             @default(0)
+  createdAt            DateTime        @default(now())
+}
+
+model SimilarProblem {
+  id                   String          @id @default(uuid())
+  sourceProblemId      String
+  sourceProblem        Problem         @relation("SourceProblem", fields: [sourceProblemId], references: [id], onDelete: Cascade)
+  targetProblemId      String
+  targetProblem        Problem         @relation("TargetProblem", fields: [targetProblemId], references: [id], onDelete: Cascade)
+  similarityScore      Float           @default(0.8)
+  matchReason          String
+  createdAt            DateTime        @default(now())
+}
+
+model Project {
+  id                   String          @id @default(uuid())
+  title                String
+  slug                 String          @unique
+  description          String
+  problemId            String
+  problem              Problem         @relation(fields: [problemId], references: [id])
+  status               ProjectStatus   @default(PLANNING)
+  survivalScore        Float           @default(70.0)
+  previousSurvivalScore Float?
+  survivalStatus       String          @default("AT_RISK") // HEALTHY, AT_RISK, CRITICAL
+  completionPercentage Float           @default(0.0)
+  repoUrl              String?
+  demoUrl              String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  // Capabilities & Genome
+  capabilityGenome     Json?           // Current team genome vs required genome
+  
+  // Relations
+  team                 ProjectTeam?
+  milestones           ProjectMilestone[]
+  risks                ProjectRisk[]
+  interventions        Intervention[]
+  assets               ProjectAsset[]
+  lessons              ProjectLesson[]
+  continuityRecord     ProjectContinuity?
+  mentors              Mentor[]        @relation("ProjectMentors")
+  industrySponsors     IndustryPartner[] @relation("ProjectIndustrySponsors")
+  impactMetrics        ImpactMetric[]
+  impactPassport       ImpactPassport?
+}
+
+model ProjectTeam {
+  id                   String          @id @default(uuid())
+  projectId            String          @unique
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name                 String
+  members              TeamMember[]
+  createdAt            DateTime        @default(now())
+}
+
+model TeamMember {
+  id                   String          @id @default(uuid())
+  teamId               String
+  team                 ProjectTeam     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId               String
+  user                 User            @relation(fields: [userId], references: [id])
+  roleInTeam           String          // Lead, AI Engineer, IoT Developer, Field Validator
+  universityId         String?
+  university           University?     @relation(fields: [universityId], references: [id])
+  joinedAt             DateTime        @default(now())
+}
+
+model ProjectMilestone {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title                String
+  description          String
+  orderIndex           Int             @default(0)
+  isCompleted          Boolean         @default(false)
+  dueDate              DateTime?
+  completedAt          DateTime?
+}
+
+model ProjectRisk {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  riskName             String
+  riskCategory         String          // Domain, Pilot, Team, Funding, Tech
+  severity             SeverityLevel   @default(HIGH)
+  rootCause            String
+  isMitigated          Boolean         @default(false)
+  interventions        Intervention[]
+}
+
+model Intervention {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  riskId               String?
+  risk                 ProjectRisk?    @relation(fields: [riskId], references: [id])
+  title                String
+  description          String
+  recommendedAction    String
+  expectedScoreImprovement Float       @default(15.0)
+  actionType           String          // MENTOR_CONNECT, PILOT_PARTNER, REASSIGN_MILESTONE, REVISE_SCOPE
+  isApplied            Boolean         @default(false)
+  appliedAt            DateTime?
+}
+
+model ProjectAsset {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assetType            String          // CAD_DESIGN, SOURCE_CODE, DATASET, MENTOR_FEEDBACK, HARDWARE_SCHEMATIC
+  title                String
+  uri                  String
+  description          String?
+  fileSizeBytes        Int             @default(0)
+  createdAt            DateTime        @default(now())
+}
+
+model ProjectLesson {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  whatWorked           String
+  whatFailed           String
+  reasonForIssue       String
+  aiRecommendation     String
+  createdAt            DateTime        @default(now())
+}
+
+model ProjectContinuity {
+  id                   String          @id @default(uuid())
+  projectId            String          @unique
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  isAvailableForAdoption Boolean       @default(true)
+  stoppedReason        String          // Team graduated, funding exhausted, pivoted
+  inheritedCompleted   String[]        @default([])
+  inheritedRemaining   String[]        @default([])
+  adoptionCompatibility Float          @default(0.85)
+  previousTeamSummary  String
+  adoptedByProjectId   String?
+  adoptedAt            DateTime?
+}
+
+model ImpactMetric {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  metricName           String
+  claimedValue         String
+  verifiedValue        String?
+  unit                 String
+  confidenceScore      Float           @default(0.0)
+  evidences            ImpactEvidence[]
+}
+
+model ImpactEvidence {
+  id                   String          @id @default(uuid())
+  metricId             String
+  metric               ImpactMetric    @relation(fields: [metricId], references: [id], onDelete: Cascade)
+  evidenceType         EvidenceType
+  title                String
+  documentUrl          String?
+  dataPayload          Json?
+  status               EvidenceStatus  @default(PENDING)
+  verifiedById         String?
+  verifiedBy           User?           @relation("VerifiedByUser", fields: [verifiedById], references: [id])
+  verifiedAt           DateTime?
+  auditNotes           String?
+  createdAt            DateTime        @default(now())
+}
+
+model ImpactPassport {
+  id                   String          @id @default(uuid())
+  projectId            String          @unique
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  passportNumber       String          @unique
+  problemVerified      Boolean         @default(true)
+  prototypeTested      Boolean         @default(true)
+  pilotCompleted       Boolean         @default(true)
+  communityValidated   Boolean         @default(true)
+  industryPartnered    Boolean         @default(true)
+  overallConfidence    Float           @default(0.89)
+  beneficiaryCount     Int             @default(1240)
+  pilotDurationDays    Int             @default(90)
+  cryptographicSeal    String
+  issuedAt             DateTime        @default(now())
+}
+
+model Notification {
+  id                   String          @id @default(uuid())
+  userId               String
+  user                 User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                String
+  message              String
+  link                 String?
+  isRead               Boolean         @default(false)
+  type                 String          // RISK_ALERT, INTERVENTION_APPLIED, PROJECT_ADOPTED, IMPACT_VERIFIED
+  createdAt            DateTime        @default(now())
+}
